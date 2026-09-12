@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kernel Quest - See Like a Computer</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#101210;--panel:#181b17;--ink:#e9ecdf;--dim:#97a08c;--line:#2a2e26;--acc:#9fd06a}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:Inter,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+header{width:100%;max-width:1060px;padding:24px 20px 14px;display:flex;align-items:baseline;gap:20px;flex-wrap:wrap}
+h1{font-family:Fraunces,serif;font-weight:500;font-size:25px}
+h1 em{font-style:normal;color:var(--acc)}
+.sub{font-size:13px;color:var(--dim)}
+#lvl{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--dim)}#lvl b{color:var(--acc);font-weight:500}
+#wrap{width:100%;max-width:1060px;display:grid;grid-template-columns:1fr 260px;gap:18px;padding:0 20px 20px}
+#cv{width:100%;border:1px solid var(--line);border-radius:8px;background:#000;image-rendering:pixelated}
+aside{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.card h2{font-family:Fraunces,serif;font-weight:500;font-size:16px;margin-bottom:6px}
+.card p{font-size:12.5px;line-height:1.6;color:var(--dim)}
+.kernels{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.k{background:#111410;border:1px solid var(--line);border-radius:6px;padding:8px;cursor:pointer;text-align:center}
+.k:hover{border-color:var(--acc)}.k.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.k table{margin:0 auto 4px;border-collapse:collapse}
+.k td{width:16px;height:16px;text-align:center;font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--ink)}
+.k span{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--dim)}
+#status{font-size:13px;line-height:1.5;display:none;padding:10px 12px;border-radius:6px}
+#status.ok{display:block;background:rgba(159,208,106,.08);border:1px solid rgba(159,208,106,.4);color:var(--acc)}
+#hint{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--dim);text-align:center;padding-bottom:16px}
+button{margin-top:10px;width:100%;background:var(--acc);border:0;border-radius:6px;color:#141b0a;font-weight:600;font-size:13px;padding:10px;cursor:pointer;display:none}
+button:hover{filter:brightness(1.08)}
+</style>
+</head>
+<body>
+<header><h1>Kernel<em>·</em>Quest</h1><span class="sub">a computer-vision game: convolve the scene to find the way through</span><span id="lvl">level <b id="ln">1</b>/5 · <span id="lname"></span></span></header>
+<div id="wrap">
+<canvas id="cv" width="760" height="560"></canvas>
+<aside>
+  <div class="card"><h2 id="ct"></h2><p id="cd"></p></div>
+  <div class="card"><h2>Kernels</h2><div class="kernels" id="ks"></div></div>
+  <div class="card"><div id="status"></div><button id="nxt">Next level -></button></div>
+</aside>
+</div>
+<div id="hint">arrow keys / WASD to move · click a kernel to convolve the scene · walls block you whether you can see them or not</div>
+<script>
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const TILE=20,COLS=38,ROWS=28;
+const KERNELS={
+ identity:{n:'identity',tip:'no change',m:[[0,0,0],[0,1,0],[0,0,0]]},
+ blur:{n:'box blur',tip:'smooths noise away',m:[[1,1,1],[1,1,1],[1,1,1]],d:9},
+ edge:{n:'edge detect',tip:'keeps only outlines',m:[[-1,-1,-1],[-1,8,-1],[-1,-1,-1]]},
+ sharpen:{n:'sharpen',tip:'boosts detail',m:[[0,-1,0],[-1,5,-1],[0,-1,0]]}};
+const LEVELS=[
+ {name:'Raw Pixels',t:'An image is numbers',d:'To a computer this maze is a grid of brightness values 0-255. The identity kernel leaves every pixel untouched. What you see is exactly what the sensor captured.',ks:['identity'],view:'raw',walls:'dark'},
+ {name:'Static',t:'Noise hides the signal',d:'Cheap sensors add noise: random brightness spikes everywhere. An edge kernel would scream here - but a box blur averages each pixel with its neighbors and the noise cancels out.',ks:['identity','blur'],view:'noise',solve:'blur',walls:'dark'},
+ {name:'Only Outlines',t:'Edges are where brightness jumps',d:'An edge kernel subtracts neighbors from the center. Flat regions cancel to black; only boundaries survive. That is the first trick every vision system learns.',ks:['identity','edge'],view:'ghost',solve:'edge',walls:'ghost'},
+ {name:'Fog',t:'Sharpen to recover detail',d:'The lens is fogged and everything is soft. A sharpen kernel adds the difference between a pixel and its blurred neighbors back in - contrast returns at the cost of some noise.',ks:['identity','blur','sharpen'],view:'fog',solve:'sharpen',walls:'dark'},
+ {name:'The Full Pipeline',t:'Noise + fog + ghost walls',d:'Real cameras give you everything at once. Chain your intuition: blur kills noise, sharpen restores detail, edges reveal structure. Pick what gets you home.',ks:['identity','blur','edge','sharpen'],view:'combo',solve:'edge',walls:'ghost'}];
+let lvl=0,maze=[],px=1,py=1,ker='identity',done=false,img=null,fimg=null,off=document.createElement('canvas'),octx=off.getContext('2d');
+const SS=3,IC=COLS*SS,IR=ROWS*SS;
+off.width=IC;off.height=IR;
+function genMaze(){maze=Array.from({length:ROWS},()=>Array(COLS).fill(1));
+ function carve(x,y){maze[y][x]=0;const dirs=[[2,0],[-2,0],[0,2],[0,-2]].sort(()=>Math.random()-.5);
+  for(const[dx,dy]of dirs){const nx=x+dx,ny=y+dy;if(nx>0&&nx<COLS-1&&ny>0&&ny<ROWS-1&&maze[ny][nx]===1){maze[y+dy/2][x+dx/2]=0;carve(nx,ny);}}}
+ carve(1,1);
+ // widen some passages
+ for(let i=0;i<40;i++){const x=1+Math.floor(Math.random()*(COLS-2)),y=1+Math.floor(Math.random()*(ROWS-2));if(maze[y][x]===1){const c=(maze[y][x-1]===0)+(maze[y][x+1]===0)+(maze[y-1][x]===0)+(maze[y+1][x]===0);if(c>=2)maze[y][x]=0;}}
+ px=1;py=1;}
+function renderScene(){// base image: walls according to level style
+ const L=LEVELS[lvl];octx.clearRect(0,0,COLS,ROWS);
+ for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){let v;
+  if(maze[y][x]===1){v=L.walls==='ghost'?150+Math.random()*40:200;}
+  else{v=28+Math.random()*10;}
+  const namp=L.view==='combo'?90:140;if(L.view==='noise'||L.view==='combo')v=Math.max(0,Math.min(255,v+(Math.random()*namp-namp/2)));
+  if(L.walls==='ghost'&&maze[y][x]===1&&(L.view==='ghost'||L.view==='combo'))v=90+Math.random()*30;
+  if(L.view==='fog')v=v*0.5+60;else if(L.view==='combo')v=v*0.65+45;
+  octx.fillStyle=`rgb(${v|0},${v|0},${v|0})`;octx.fillRect(x*SS,y*SS,SS,SS);}
+ // goal marker bright
+ octx.fillStyle='#ffffff';octx.fillRect((COLS-2)*SS,(ROWS-2)*SS,SS,SS);
+ img=octx.getImageData(0,0,IC,IR);applyKernel();}
+function applyKernel(){const K=KERNELS[ker],D=K.d||1;const src=img.data;const out=octx.createImageData(IC,IR);const dst=out.data;
+ for(let y=0;y<IR;y++)for(let x=0;x<IC;x++){let s=0;
+  for(let ky=-1;ky<=1;ky++)for(let kx=-1;kx<=1;kx++){const xx=Math.min(IC-1,Math.max(0,x+kx)),yy=Math.min(IR-1,Math.max(0,y+ky));s+=src[(yy*IC+xx)*4]*K.m[ky+1][kx+1];}
+  s=Math.max(0,Math.min(255,s/D));const i=(y*IC+x)*4;dst[i]=dst[i+1]=dst[i+2]=s;dst[i+3]=255;}
+ fimg=out;draw();}
+function draw(){ctx.imageSmoothingEnabled=false;
+ const t=document.createElement('canvas');t.width=IC;t.height=IR;t.getContext('2d').putImageData(fimg,0,0);
+ ctx.clearRect(0,0,cv.width,cv.height);ctx.drawImage(t,0,0,cv.width,cv.height);
+ // goal glow
+ const gx=(COLS-1.5)*TILE,gy=(ROWS-1.5)*TILE;const g=ctx.createRadialGradient(gx,gy,2,gx,gy,26);g.addColorStop(0,'rgba(159,208,106,.9)');g.addColorStop(1,'rgba(159,208,106,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(gx,gy,26,0,7);ctx.fill();
+ ctx.fillStyle='#d8f3b0';ctx.beginPath();ctx.arc(gx,gy,4,0,7);ctx.fill();
+ // player
+ const cxp=(px+0.5)*TILE,cyp=(py+0.5)*TILE;ctx.fillStyle='#f2ead8';ctx.beginPath();ctx.arc(cxp,cyp,7,0,7);ctx.fill();ctx.strokeStyle='#101210';ctx.lineWidth=2;ctx.stroke();
+ if(done){ctx.fillStyle='rgba(16,18,16,.55)';ctx.fillRect(0,0,cv.width,cv.height);ctx.fillStyle='#9fd06a';ctx.font='500 30px Fraunces,serif';ctx.textAlign='center';ctx.fillText('You made it through',cv.width/2,cv.height/2-8);ctx.fillStyle='#e9ecdf';ctx.font='13px Inter';ctx.fillText('the machine only ever saw numbers - you gave it the right kernel',cv.width/2,cv.height/2+20);}}
+function setLevel(i){lvl=i;done=false;const L=LEVELS[i];ker=L.ks[0];
+ document.getElementById('ln').textContent=i+1;document.getElementById('lname').textContent=L.name;
+ document.getElementById('ct').textContent=L.t;document.getElementById('cd').textContent=L.d;
+ const st=document.getElementById('status');st.className='';document.getElementById('nxt').style.display='none';
+ const K=document.getElementById('ks');K.innerHTML='';
+ L.ks.forEach(k=>{const Kd=KERNELS[k];const d=document.createElement('div');d.className='k'+(k===ker?' on':'');d.dataset.k=k;
+  let tb='<table>';Kd.m.forEach(r=>{tb+='<tr>'+r.map(v=>'<td>'+(v>0?'+'+v:v)+'</td>').join('')+'</tr>';});tb+='</table>';
+  d.innerHTML=tb+'<span>'+Kd.n+'</span>';d.title=Kd.t;
+  d.onclick=()=>{ker=k;document.querySelectorAll('.k').forEach(x=>x.classList.remove('on'));d.classList.add('on');applyKernel();};
+  K.appendChild(d);});
+ genMaze();renderScene();}
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();let dx=0,dy=0;
+ if(k==='arrowup'||k==='w')dy=-1;else if(k==='arrowdown'||k==='s')dy=1;else if(k==='arrowleft'||k==='a')dx=-1;else if(k==='arrowright'||k==='d')dx=1;else return;
+ e.preventDefault();const nx=px+dx,ny=py+dy;
+ if(nx<0||ny<0||nx>=COLS||ny>=ROWS)return;
+ if(maze[ny][nx]===1){draw();return;}
+ px=nx;py=ny;
+ if(px===COLS-2&&py===ROWS-2){done=true;const st=document.getElementById('status');st.className='ok';st.textContent=lvl===LEVELS.length-1?'All five levels cleared. You see like a computer now - numbers in, structure out.':'Level clear.';const b=document.getElementById('nxt');b.style.display='block';b.textContent=lvl===LEVELS.length-1?'Play again from level 1':'Next level ->';}
+ draw();});
+document.getElementById('nxt').onclick=()=>setLevel((lvl+1)%LEVELS.length);
+setLevel(0);
+const qm=location.search.match(/level=(\d)/);if(qm)setLevel(Math.min(LEVELS.length-1,parseInt(qm[1])));
+if(location.search.includes('qa=1')){const L=LEVELS[lvl];if(L.solve){ker=L.solve;document.querySelectorAll('.k').forEach(x=>x.classList.toggle('on',x.dataset.k===ker));}applyKernel();}
+</script>
+</body>
+</html>
