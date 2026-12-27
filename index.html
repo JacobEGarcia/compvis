@@ -118,5 +118,5 @@ setLevel(0);
 const qm=location.search.match(/level=(\d)/);if(qm)setLevel(Math.min(LEVELS.length-1,parseInt(qm[1])));
 if(location.search.includes('qa=1')){const L=LEVELS[lvl];if(L.solve){ker=L.solve;document.querySelectorAll('.k').forEach(x=>x.classList.toggle('on',x.dataset.k===ker));}applyKernel();}
 </script>
-</body>
+<style id="phone">#dpad{display:none}@media(pointer:coarse){#dpad{display:grid;position:fixed;left:0;right:0;bottom:14px;justify-content:center;z-index:99;grid-template:". u ." 54px "l d r" 54px/58px 58px 58px;gap:8px}#dpad button{display:block;margin:0;padding:0;width:auto;height:auto;border-radius:12px;border:1px solid #9fd06a;background:#181b17;color:#e9ecdf;font-size:18px;touch-action:manipulation}#wrap{grid-template-columns:minmax(0,1fr)!important}}</style><div id="dpad"><button data-k="ArrowUp" style="grid-area:u">▲</button><button data-k="ArrowLeft" style="grid-area:l">◀</button><button data-k="ArrowDown" style="grid-area:d">▼</button><button data-k="ArrowRight" style="grid-area:r">▶</button></div><script>for(const b of document.querySelectorAll("#dpad button"))b.onclick=()=>dispatchEvent(new KeyboardEvent("keydown",{key:b.dataset.k,bubbles:true}));{const d=document.getElementById("dpad"),c=document.getElementById("cv");document.body.style.paddingBottom="150px"}</script></body>
 </html>
